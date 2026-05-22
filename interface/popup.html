@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Vérification de prescription</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #f0f4f8; display: flex; justify-content: center; padding: 30px; }
+    .container { background: white; border-radius: 12px; padding: 24px; width: 480px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+    h2 { font-size: 18px; color: #1a202c; margin-bottom: 20px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; }
+    .champ { margin-bottom: 14px; }
+    label { font-size: 13px; color: #4a5568; display: block; margin-bottom: 4px; }
+    input, select { width: 100%; padding: 8px 12px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 14px; }
+    button { width: 100%; padding: 10px; background: #3182ce; color: white; border: none; border-radius: 6px; font-size: 15px; cursor: pointer; margin-top: 6px; }
+    button:hover { background: #2b6cb0; }
+    .resultat { margin-top: 20px; padding: 14px; border-radius: 8px; display: none; }
+    .valide  { background: #f0fff4; border: 1px solid #9ae6b4; }
+    .erreur  { background: #fff5f5; border: 1px solid #feb2b2; }
+    .ambigu  { background: #fffbeb; border: 1px solid #fbd38d; }
+    .statut  { font-size: 15px; font-weight: bold; margin-bottom: 10px; }
+    .statut.valide { color: #276749; }
+    .statut.erreur { color: #9b2c2c; }
+    .statut.ambigu { color: #7b341e; }
+    .alerte-item { font-size: 13px; padding: 6px 10px; border-radius: 4px; margin-bottom: 6px; background: rgba(0,0,0,0.04); }
+    .proba { font-size: 12px; color: #718096; margin-top: 8px; }
+    .loading { text-align: center; color: #718096; font-size: 13px; margin-top: 16px; display: none; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h2>Vérification de prescription — néonatologie</h2>
+
+  <div class="champ">
+    <label>Médicament</label>
+    <select id="medicament">
+      <option>Amoxicilline</option>
+      <option>Gentamicine</option>
+      <option>Phenobarbital</option>
+      <option>Ibuprofene</option>
+      <option>Vancomycine</option>
+    </select>
+  </div>
+
+  <div class="champ">
+    <label>Poids du nourrisson (kg)</label>
+    <input type="number" id="poids" value="1.8" step="0.1" min="0.3" max="5">
+  </div>
+
+  <div class="champ">
+    <label>Dose prescrite (mg)</label>
+    <input type="number" id="dose" value="72" step="1">
+  </div>
+
+  <div class="champ">
+    <label>Âge gestationnel (semaines)</label>
+    <input type="number" id="age" value="32" min="24" max="42">
+  </div>
+
+  <div class="champ">
+    <label>Voie d'administration</label>
+    <select id="voie">
+      <option value="IV">IV — Intraveineuse</option>
+      <option value="PO">PO — Orale</option>
+      <option value="IM">IM — Intramusculaire</option>
+    </select>
+  </div>
+
+  <button onclick="verifier()">Vérifier la prescription</button>
+  <div class="loading" id="loading">Vérification en cours...</div>
+
+  <div class="resultat" id="resultat">
+    <div class="statut" id="statut"></div>
+    <div id="alertes"></div>
+    <div class="proba" id="probas"></div>
+  </div>
+</div>
+
+<script>
+async function verifier() {
+  const medicament = document.getElementById("medicament").value;
+  const poids_kg   = parseFloat(document.getElementById("poids").value);
+  const dose_mg    = parseFloat(document.getElementById("dose").value);
+  const age_sa     = parseInt(document.getElementById("age").value);
+  const voie       = document.getElementById("voie").value;
+
+  document.getElementById("loading").style.display  = "block";
+  document.getElementById("resultat").style.display = "none";
+
+  try {
+    const reponse = await fetch("http://localhost:5000/verifier", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ medicament, poids_kg, dose_mg, age_sa, voie })
+    });
+
+    const data = await reponse.json();
+    afficher(data);
+  } catch (e) {
+    alert("Impossible de contacter le serveur. Vérifie que Flask est lancé.");
+  }
+
+  document.getElementById("loading").style.display = "none";
+}
+
+function afficher(data) {
+  const statut   = data.statut;
+  const alertes  = data.alertes || [];
+  const probas   = data.probabilites || null;
+
+  const etiquettes = {
+    "valide": "Prescription valide",
+    "erreur": "Erreur détectée",
+    "ambigu": "Cas ambigu"
+  };
+
+  const divResultat = document.getElementById("resultat");
+  divResultat.className = "resultat " + statut;
+  divResultat.style.display = "block";
+
+  const divStatut = document.getElementById("statut");
+  divStatut.textContent  = etiquettes[statut] || statut.toUpperCase();
+  divStatut.className    = "statut " + statut;
+
+  const divAlertes = document.getElementById("alertes");
+  if (alertes.length === 0) {
+    divAlertes.innerHTML = "<p style='font-size:13px;color:#276749'>Aucune anomalie détectée.</p>";
+  } else {
+    divAlertes.innerHTML = alertes.map(a =>
+      `<div class="alerte-item">[${a.gravite.toUpperCase()}] ${a.message}</div>`
+    ).join("");
+  }
+
+  const divProbas = document.getElementById("probas");
+  if (probas) {
+    divProbas.innerHTML = "Probabilités ML : " +
+      Object.entries(probas).map(([k,v]) => `${k} ${(v*100).toFixed(0)}%`).join(" | ");
+  } else {
+    divProbas.innerHTML = "";
+  }
+}
+</script>
+</body>
+</html>
